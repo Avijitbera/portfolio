@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797085879940,
+      "tag": "0000_flashy_hellion",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797093816450,
+      "tag": "0001_silky_supernaut",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797131661064,
+      "tag": "0002_talented_kronos",
+      "breakpoints": true
+    }
+  ]
+}
