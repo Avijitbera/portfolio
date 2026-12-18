@@ -272,7 +272,7 @@ export function ProjectsSection({
                           </button>
 
                           <div className="flex items-center gap-2">
-                            {project.githubUrl && (
+                            {project.kind !== "production" && project.githubUrl && (
                               <a
                                 href={project.githubUrl}
                                 target="_blank"
@@ -287,9 +287,13 @@ export function ProjectsSection({
                               </a>
                             )}
 
-                            {project.liveUrl && (
+                            {(project.liveUrl ||
+                              project.links?.find((l) => l.kind === "production")) && (
                               <a
-                                href={project.liveUrl}
+                                href={
+                                  project.liveUrl ||
+                                  project.links?.find((l) => l.kind === "production")?.url
+                                }
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 aria-label={`Visit live ${project.title} app`}

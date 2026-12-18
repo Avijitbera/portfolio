@@ -11,6 +11,10 @@ import {
   getOwnerSessionCookieOptions,
   verifyPassword,
 } from "@/lib/auth";
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -58,6 +62,18 @@ async function verifyOwnerCredentials(
 }
 
 export async function POST(request: Request) {
+  const rateLimit = checkRateLimit(request, {
+    namespace: "auth-login",
+    limit: 8,
+    windowMs: 15 * 60_000,
+  });
+  if (!rateLimit.allowed) {
+    return rateLimitExceededResponse(
+      rateLimit,
+      "Too many login attempts. Please try again later.",
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

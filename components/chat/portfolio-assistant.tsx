@@ -25,6 +25,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { ChatMarkdown } from "@/components/chat/chat-markdown";
 import {
   ChatProjectChips,
   type ChatProjectRef,
@@ -528,13 +529,22 @@ export function PortfolioAssistant({
                       >
                         {message.parts.map((part, idx) => {
                           if (isTextUIPart(part)) {
+                            if (isUser) {
+                              return (
+                                <div
+                                  key={`${message.id}-text-${idx}`}
+                                  className="whitespace-pre-wrap break-words"
+                                >
+                                  {part.text}
+                                </div>
+                              );
+                            }
+
                             return (
-                              <div
+                              <ChatMarkdown
                                 key={`${message.id}-text-${idx}`}
-                                className="whitespace-pre-wrap break-words"
-                              >
-                                {part.text}
-                              </div>
+                                content={part.text}
+                              />
                             );
                           }
 
@@ -679,6 +689,10 @@ export function PortfolioAssistant({
                     {
                       label: "🚀 Import Repo",
                       template: "Import owner/repo from GitHub",
+                    },
+                    {
+                      label: "🌐 Add Production App",
+                      template: "Add my app from https://",
                     },
                     {
                       label: "✨ New Project",

@@ -231,7 +231,23 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
                 </a>
               )}
 
-              {project.githubUrl && (
+              {(project.links ?? [])
+                .filter((link) => link.url !== project.liveUrl)
+                .map((link) => (
+                  <a
+                    key={`${link.kind}-${link.url}`}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-background/70 px-4 font-mono text-xs font-medium text-foreground transition-colors hover:border-foreground/30 hover:bg-secondary/70"
+                  >
+                    <Globe className="size-4 text-signal" weight="duotone" />
+                    <span>{link.label}</span>
+                    <ArrowUpRight className="size-3.5 text-muted-foreground" />
+                  </a>
+                ))}
+
+              {project.kind !== "production" && project.githubUrl && (
                 <a
                   href={project.githubUrl}
                   target="_blank"

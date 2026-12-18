@@ -102,12 +102,6 @@ function deriveSkillCategoriesFromProjects(
   });
 }
 
-function defaultRatingForLevel(level: "Core" | "Proficient" | "Exploring"): number {
-  if (level === "Core") return 92;
-  if (level === "Proficient") return 78;
-  return 58;
-}
-
 function emptyPortfolio(): DynamicPortfolioData {
   return {
     profile: {
@@ -139,6 +133,8 @@ export async function fetchPortfolioDataUncached(): Promise<DynamicPortfolioData
   try {
     const db = getDb();
 
+    console.log("[portfolio-queries] Fetching data from database...");
+
     const [profileRows, projectRows, skillRows, experienceRows, courseRows] =
       await Promise.all([
         db.select().from(ownerProfile).limit(1),
@@ -157,8 +153,25 @@ export async function fetchPortfolioDataUncached(): Promise<DynamicPortfolioData
           .orderBy(asc(courses.sortOrder), asc(courses.id)),
       ]);
 
+    console.log("[portfolio-queries] Database fetch results:", {
+      profileCount: profileRows.length,
+      projectCount: projectRows.length,
+      skillCount: skillRows.length,
+      experienceCount: experienceRows.length,
+      courseCount: courseRows.length,
+    });
+
+    if (projectRows.length > 0) {
+      console.log("[portfolio-queries] First project from DB:", {
+        slug: projectRows[0].slug,
+        title: projectRows[0].title,
+        kind: projectRows[0].kind,
+      });
+    }
+
     // If no profile exists yet, return empty state
     if (profileRows.length === 0) {
+      console.log("[portfolio-queries] No profile found, returning empty portfolio");
       return emptyPortfolio();
     }
 
@@ -176,6 +189,8 @@ export async function fetchPortfolioDataUncached(): Promise<DynamicPortfolioData
       stack: row.stack,
       liveUrl: row.liveUrl ?? undefined,
       githubUrl: row.githubUrl ?? undefined,
+      githubRepos: row.githubRepos ?? [],
+      links: row.links ?? [],
       statusLabel: row.statusLabel,
       metrics: row.metrics,
       highlights: row.highlights,
@@ -250,7 +265,7 @@ export async function fetchPortfolioDataUncached(): Promise<DynamicPortfolioData
           ? deriveSkillCategoriesFromProjects(mappedProjects)
           : [];
 
-    return {
+    const result = {
       profile: {
         name: profileRow.name,
         handle: profileRow.handle,
@@ -267,8 +282,19 @@ export async function fetchPortfolioDataUncached(): Promise<DynamicPortfolioData
       skillCategories: resolvedSkillCategories,
       experience: mappedExperience,
       courses: mappedCourses,
-      source: "database",
+      source: "database" as const,
     };
+
+    console.log("[portfolio-queries] Returning data:", {
+      profileName: result.profile.name,
+      projectCount: result.projects.length,
+      skillCategoryCount: result.skillCategories.length,
+      experienceCount: result.experience.length,
+      courseCount: result.courses.length,
+      source: result.source,
+    });
+
+    return result;
   } catch (error) {
     console.error(
       "[portfolio-queries] Database error, returning empty portfolio:",

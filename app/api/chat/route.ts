@@ -18,6 +18,10 @@ import { buildPortfolioSystemPrompt } from "@/lib/ai/system-prompt";
 import { createPortfolioTools } from "@/lib/ai/tools";
 import { verifyOwnerFromRequest } from "@/lib/auth";
 import { getPortfolioData } from "@/lib/portfolio-queries";
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 export const maxDuration = 60;
 
@@ -87,6 +91,10 @@ function formatCloudflareError(err: unknown): string {
     return "Cloudflare Workers AI returned 401 Unauthorized. Ensure CLOUDFLARE_API_TOKEN has both Account → Workers AI (Read) and Workers AI (Edit) permissions for your CLOUDFLARE_ACCOUNT_ID.";
   }
 
+  if (/type validation|invalid_type|expected string.*received number/i.test(message)) {
+    return "Cloudflare AI streaming error (content type validation). This is a known transient issue with the model. Please try your request again.";
+  }
+
   return message;
 }
 
@@ -110,6 +118,18 @@ export async function POST(request: Request) {
 
   const messages = body.messages.slice(-24) as UIMessage[];
   const session = verifyOwnerFromRequest(request);
+  const rateLimit = checkRateLimit(request, {
+    namespace: session.authenticated ? "chat-owner" : "chat-visitor",
+    limit: session.authenticated ? 40 : 15,
+    windowMs: 60_000,
+  });
+  if (!rateLimit.allowed) {
+    return rateLimitExceededResponse(
+      rateLimit,
+      "Rate limit exceeded. Please wait a moment before sending another message.",
+    );
+  }
+
   const lastUserText = extractLastUserText(messages);
 
   // Handle explicit Super User login/logout commands directly without an LLM round-trip.

@@ -14,7 +14,13 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { SuggestedSkillItem } from "@/lib/github/analyze-repo";
 import { getOwnerAuthHeaders } from "@/lib/owner-session-client";
-import type { ProjectInput, SkillInput, ExperienceInput, ProfileInput } from "@/lib/portfolio-schema";
+import type {
+  CourseInput,
+  ProjectInput,
+  SkillInput,
+  ExperienceInput,
+  ProfileInput,
+} from "@/lib/portfolio-schema";
 import { cn } from "@/lib/utils";
 
 export type DraftPayload =
@@ -27,6 +33,7 @@ export type DraftPayload =
       readmeChunkEstimate?: number;
       repoMeta?: {
         fullName: string;
+        repos?: string[];
         stars: number;
         forks: number;
         primaryLanguage: string | null;
@@ -57,6 +64,17 @@ export type DraftPayload =
   | {
       type: "draft_ready";
       action: "delete_experience";
+      slug: string;
+      title: string;
+    }
+  | {
+      type: "draft_ready";
+      action: "upsert_course";
+      draft: CourseInput;
+    }
+  | {
+      type: "draft_ready";
+      action: "delete_course";
       slug: string;
       title: string;
     }
@@ -130,6 +148,10 @@ export function ProjectDraftCard({
       requestBody = { action: "upsert_experience", experience: payload.draft };
     } else if (payload.action === "delete_experience") {
       requestBody = { action: "delete_experience", slug: payload.slug };
+    } else if (payload.action === "upsert_course") {
+      requestBody = { action: "upsert_course", course: payload.draft };
+    } else if (payload.action === "delete_course") {
+      requestBody = { action: "delete_course", slug: payload.slug };
     } else {
       requestBody = { action: "update_profile", profile: payload.draft };
     }
@@ -226,6 +248,34 @@ export function ProjectDraftCard({
               </span>
             ))}
           </div>
+
+          {((payload.draft.githubRepos && payload.draft.githubRepos.length > 0) ||
+            (payload.draft.links && payload.draft.links.length > 0) ||
+            payload.draft.liveUrl) && (
+            <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+              {payload.draft.liveUrl && (
+                <span className="rounded border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 text-emerald-400">
+                  Live: {payload.draft.liveUrl}
+                </span>
+              )}
+              {(payload.draft.links ?? []).map((link) => (
+                <span
+                  key={`${link.kind}-${link.url}`}
+                  className="rounded border border-border bg-card px-2 py-0.5 text-muted-foreground"
+                >
+                  {link.label}: {link.url}
+                </span>
+              ))}
+              {(payload.draft.githubRepos ?? []).map((repo) => (
+                <span
+                  key={repo}
+                  className="rounded border border-border/80 bg-background/60 px-2 py-0.5 text-muted-foreground"
+                >
+                  repo: {repo}
+                </span>
+              ))}
+            </div>
+          )}
 
           {payload.suggestedSkills && payload.suggestedSkills.length > 0 && (
             <div className="space-y-2 rounded-lg border border-border/80 bg-card/60 p-2.5">
@@ -417,6 +467,50 @@ export function ProjectDraftCard({
           <p className="text-xs text-muted-foreground">
             Remove <span className="text-foreground">{payload.title}</span> (
             <code>{payload.slug}</code>) from your work history?
+          </p>
+        </div>
+      )}
+
+      {payload.action === "upsert_course" && (
+        <div className="space-y-2">
+          <div className="font-mono text-[11px] font-semibold text-signal">
+            Course / Training Draft
+          </div>
+          <div>
+            <div className="text-sm font-semibold text-foreground">
+              {payload.draft.title}
+            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              {payload.draft.provider} · {payload.draft.year} ·{" "}
+              {payload.draft.duration}
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              {payload.draft.focus}
+            </p>
+            <div className="mt-2 space-y-1">
+              {payload.draft.takeaways.slice(0, 3).map((takeaway, idx) => (
+                <div
+                  key={idx}
+                  className="flex gap-1.5 text-xs text-muted-foreground"
+                >
+                  <span className="text-signal">•</span>
+                  <span>{takeaway}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {payload.action === "delete_course" && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-destructive">
+            <Trash className="size-3.5" />
+            <span>Delete Course</span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Remove <span className="text-foreground">{payload.title}</span> (
+            <code>{payload.slug}</code>) from your courses?
           </p>
         </div>
       )}

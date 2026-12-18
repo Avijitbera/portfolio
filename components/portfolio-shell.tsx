@@ -21,6 +21,17 @@ export function PortfolioShell({ data }: { data: DynamicPortfolioData }) {
   );
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
 
+  // Debug: Log received data
+  console.log("[PortfolioShell] Received data:", {
+    profileName: data.profile.name,
+    projectCount: data.projects.length,
+    skillCategoryCount: data.skillCategories.length,
+    experienceCount: data.experience.length,
+    courseCount: data.courses.length,
+    source: data.source,
+    firstProject: data.projects[0]?.title,
+  });
+
   const handleSelectSkill = (skillName: string) => {
     setActiveSkillFilter((prev) =>
       prev?.toLowerCase() === skillName.toLowerCase() ? null : skillName,
@@ -30,7 +41,7 @@ export function PortfolioShell({ data }: { data: DynamicPortfolioData }) {
   return (
     <div className="relative flex min-h-screen flex-col bg-background text-foreground">
       <ScrollProgressBar />
-      <Navbar />
+      <Navbar profile={data.profile} />
       <main className="flex-1">
         <HeroSection
           profile={data.profile}
@@ -52,9 +63,9 @@ export function PortfolioShell({ data }: { data: DynamicPortfolioData }) {
         />
         <ExperienceSection experience={data.experience} />
         <CoursesSection courses={data.courses} />
-        <ContactSection />
+        <ContactSection profile={data.profile} />
       </main>
-      <Footer />
+      <Footer profile={data.profile} />
       <ProjectModal
         project={selectedProject}
         onClose={() => setSelectedProject(null)}

@@ -85,11 +85,11 @@ import type { DynamicPortfolioData } from "@/lib/portfolio-queries";
                 transition={{ duration: 0.45, delay: 0.05 }}
                 className="mb-3 font-mono text-xs uppercase tracking-[0.2em] text-signal"
               >
-                {profile.title}
+                {profile.name} · {profile.title}
               </motion.p>
 
               <h1 className="text-balance text-3xl font-semibold tracking-tight text-foreground sm:text-5xl sm:leading-[1.1]">
-                <KineticText text={profile.headline} delay={0.1} />
+                <KineticText key={profile.headline} text={profile.headline} delay={0.1} />
               </h1>
 
               <motion.p
@@ -218,7 +218,9 @@ import type { DynamicPortfolioData } from "@/lib/portfolio-queries";
                     <div className="rounded-lg border border-border/70 bg-background/50 p-3 leading-relaxed text-muted-foreground">
                       <div>
                         <span className="text-foreground">experience:</span>{" "}
-                        {experience.length} roles ({experience[0]?.period})
+                        {experience.length > 0
+                          ? `${experience.length} roles (${experience[0].period})`
+                          : "0 roles"}
                       </div>
                       <div>
                         <span className="text-foreground">learning:</span>{" "}
@@ -252,26 +254,28 @@ import type { DynamicPortfolioData } from "@/lib/portfolio-queries";
             </motion.div>
           </div>
 
-          <motion.div
-            initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.5 }}
-            className="mt-14 grid grid-cols-2 gap-4 border-t border-border/70 pt-8 sm:grid-cols-4"
-          >
-            {profile.stats.map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-lg border border-border/60 bg-card/50 px-4 py-3.5"
-              >
-                <div className="font-mono text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                  {stat.value}
+          {profile.stats.length > 0 && (
+            <motion.div
+              initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.55, delay: 0.5 }}
+              className="mt-14 grid grid-cols-2 gap-4 border-t border-border/70 pt-8 sm:grid-cols-4"
+            >
+              {profile.stats.map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-lg border border-border/60 bg-card/50 px-4 py-3.5"
+                >
+                  <div className="font-mono text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                    {stat.value}
+                  </div>
+                  <div className="mt-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                    {stat.label}
+                  </div>
                 </div>
-                <div className="mt-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                  {stat.label}
-                </div>
-              </div>
-            ))}
-          </motion.div>
+              ))}
+            </motion.div>
+          )}
         </div>
       </section>
     );

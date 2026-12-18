@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { useLenisControl } from "@/components/motion/motion-provider";
-import { portfolioData } from "@/data/portfolio";
+import type { DynamicPortfolioData } from "@/lib/portfolio-queries";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
@@ -16,7 +16,11 @@ const NAV_ITEMS = [
   { id: "contact", label: "Contact" },
 ] as const;
 
-export function Navbar() {
+export function Navbar({
+  profile,
+}: {
+  profile: DynamicPortfolioData["profile"];
+}) {
   const { scrollToTarget } = useLenisControl();
   const [activeId, setActiveId] = useState<string>("projects");
   const [scrolled, setScrolled] = useState(false);
@@ -66,9 +70,7 @@ export function Navbar() {
     scrollToTarget(`#${id}`);
   };
 
-  const githubUrl =
-    portfolioData.profile.socials.find((s) => s.label === "GitHub")?.href ??
-    "https://github.com";
+  const githubUrl = profile.socials.find((s) => s.label === "GitHub")?.href;
 
   return (
     <header
@@ -90,10 +92,10 @@ export function Navbar() {
           </span>
           <span className="flex flex-col">
             <span className="font-mono text-xs font-semibold tracking-tight text-foreground">
-              {portfolioData.profile.name}
+              {profile.name}
             </span>
             <span className="font-mono text-[10px] text-muted-foreground">
-              ~/portfolio
+              {profile.handle || "~/portfolio"}
             </span>
           </span>
         </button>
@@ -130,16 +132,18 @@ export function Navbar() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <a
-            href={githubUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open GitHub profile"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card/80 px-3 font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <GithubLogo className="size-4" weight="duotone" />
-            <span className="hidden sm:inline">GitHub</span>
-          </a>
+          {githubUrl && (
+            <a
+              href={githubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open GitHub profile"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card/80 px-3 font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <GithubLogo className="size-4" weight="duotone" />
+              <span className="hidden sm:inline">GitHub</span>
+            </a>
+          )}
 
           <ThemeToggle />
 

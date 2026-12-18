@@ -2,6 +2,7 @@ import { generateText } from "ai";
 import { getCloudflareChatModel, isCloudflareAiConfigured } from "@/lib/ai/cloudflare";
 import { chunkMarkdownForVectors } from "@/lib/ai/vector-index";
 import { fetchPortfolioDataUncached } from "@/lib/portfolio-queries";
+import type { ProjectLink } from "@/data/portfolio";
 import {
   projectInputSchema,
   skillInputSchema,
@@ -721,22 +722,101 @@ function normalizeAiSkills(
   return list.length > 0 ? list : fallbackSkills;
 }
 
+export interface AnalyzeGithubProjectOptions {
+  kindOverride?: "production" | "github";
+  liveUrlOverride?: string;
+  links?: ProjectLink[];
+  hideGithubLink?: boolean;
+}
+
+function mergeGithubRepoContexts(
+  contexts: GithubRepoContext[],
+): GithubRepoContext {
+  if (contexts.length === 1) {
+    return contexts[0];
+  }
+
+  const primary = contexts[0];
+  const languageBytes: Record<string, number> = {};
+  const languagesSet = new Set<string>();
+  const topicsSet = new Set<string>();
+  const depsSet = new Set<string>();
+  const readmeSections: string[] = [];
+
+  for (const ctx of contexts) {
+    for (const [lang, bytes] of Object.entries(ctx.languageBytes)) {
+      languageBytes[lang] = (languageBytes[lang] ?? 0) + bytes;
+    }
+    for (const lang of ctx.languages) languagesSet.add(lang);
+    for (const topic of ctx.topics) topicsSet.add(topic);
+    for (const dep of ctx.packageDependencies) depsSet.add(dep);
+    if (ctx.readmeMarkdown.trim()) {
+      readmeSections.push(`## Repository: ${ctx.fullName}\n\n${ctx.readmeMarkdown.trim()}`);
+    }
+  }
+
+  const sortedLanguages = Object.entries(languageBytes)
+    .sort((a, b) => b[1] - a[1])
+    .map(([lang]) => lang);
+
+  return {
+    owner: primary.owner,
+    repo: primary.repo,
+    fullName: primary.fullName,
+    htmlUrl: primary.htmlUrl,
+    description:
+      contexts.map((c) => c.description).filter(Boolean).join(" · ") || null,
+    homepage: contexts.find((c) => Boolean(c.homepage))?.homepage ?? null,
+    stars: contexts.reduce((sum, c) => sum + c.stars, 0),
+    forks: contexts.reduce((sum, c) => sum + c.forks, 0),
+    primaryLanguage: sortedLanguages[0] ?? primary.primaryLanguage,
+    languages: sortedLanguages.length > 0 ? sortedLanguages : Array.from(languagesSet),
+    languageBytes,
+    topics: Array.from(topicsSet),
+    updatedAt: primary.updatedAt,
+    license: contexts.find((c) => Boolean(c.license))?.license ?? null,
+    packageDependencies: Array.from(depsSet),
+    readmeMarkdown: readmeSections.join("\n\n---\n\n"),
+  };
+}
+
 export async function analyzeGithubRepoToProject(
-  repoInput: string,
-  kindOverride?: "production" | "github",
+  repoInput: string | string[],
+  optionsOrKind?: "production" | "github" | AnalyzeGithubProjectOptions,
 ): Promise<{
   draft: ProjectInput;
   suggestedSkills: SuggestedSkillItem[];
   repoContext: GithubRepoContext;
+  repoContexts: GithubRepoContext[];
   readmeChunkEstimate: number;
 }> {
-  const [repoContext, portfolio] = await Promise.all([
-    fetchGithubRepoContext(repoInput),
+  const opts: AnalyzeGithubProjectOptions =
+    typeof optionsOrKind === "string"
+      ? { kindOverride: optionsOrKind }
+      : (optionsOrKind ?? {});
+
+  const repoList = (Array.isArray(repoInput) ? repoInput : [repoInput])
+    .map((r) => r.trim())
+    .filter(Boolean);
+
+  if (repoList.length === 0) {
+    throw new Error("Provide at least one GitHub repository or URL.");
+  }
+
+  const [repoContexts, portfolio] = await Promise.all([
+    Promise.all(repoList.map((repo) => fetchGithubRepoContext(repo))),
     fetchPortfolioDataUncached(),
   ]);
 
+  const repoContext = mergeGithubRepoContexts(repoContexts);
+  const hasMultipleRepos = repoContexts.length > 1;
   const inferredKind: "production" | "github" =
-    kindOverride ?? (repoContext.homepage ? "production" : "github");
+    opts.kindOverride ??
+    (opts.liveUrlOverride ||
+    repoContext.homepage ||
+    (opts.links && opts.links.length > 0)
+      ? "production"
+      : "github");
 
   const existingSkillMap = new Map<string, { name: string; rating: number }>();
   for (const cat of portfolio.skillCategories) {
@@ -819,7 +899,7 @@ export async function analyzeGithubRepoToProject(
       "  * 35-64: Exploring (secondary/supporting tool used lightly)",
       "- Return raw JSON only.",
       "",
-      `Repository: ${repoContext.fullName}`,
+      `Repositories: ${repoContexts.map((c) => c.fullName).join(", ")}`,
       `GitHub URL: ${repoContext.htmlUrl}`,
       `Homepage / Live URL: ${repoContext.homepage ?? "none"}`,
       `Description: ${repoContext.description ?? "none"}`,
@@ -841,6 +921,7 @@ export async function analyzeGithubRepoToProject(
         system:
           "You extract structured developer portfolio project metadata and rated technical skills from GitHub repositories. Output valid JSON only.",
         prompt,
+        maxOutputTokens:4000
       });
 
       const parsedJson = extractJsonObject(text);
@@ -871,6 +952,20 @@ export async function analyzeGithubRepoToProject(
     }
   }
 
+  const hideGithub =
+    opts.hideGithubLink ?? (inferredKind === "production");
+
+  draft = projectInputSchema.parse({
+    ...draft,
+    liveUrl: opts.liveUrlOverride?.trim() || draft.liveUrl || "",
+    githubUrl: hideGithub ? "" : draft.githubUrl,
+    githubRepos: repoContexts.map((c) => c.fullName),
+    links: opts.links ?? draft.links ?? [],
+    ...(hasMultipleRepos && !opts.kindOverride
+      ? { kind: inferredKind }
+      : {}),
+  });
+
   const chunks = chunkMarkdownForVectors({
     title: draft.title,
     tagline: draft.tagline,
@@ -885,6 +980,7 @@ export async function analyzeGithubRepoToProject(
     draft,
     suggestedSkills,
     repoContext,
+    repoContexts,
     readmeChunkEstimate: chunks.length,
   };
 }

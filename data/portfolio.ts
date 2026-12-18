@@ -1,5 +1,13 @@
 export type ProjectKind = "production" | "github";
 
+export type ProjectLinkKind = "production" | "docs" | "sdk" | "demo" | "other";
+
+export interface ProjectLink {
+  label: string;
+  url: string;
+  kind: ProjectLinkKind;
+}
+
 export interface ProjectMetric {
   label: string;
   value: string;
@@ -17,6 +25,8 @@ export interface Project {
   stack: string[];
   liveUrl?: string;
   githubUrl?: string;
+  githubRepos?: string[];
+  links?: ProjectLink[];
   statusLabel: string;
   metrics: ProjectMetric[];
   highlights: string[];

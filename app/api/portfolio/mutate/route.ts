@@ -1,12 +1,17 @@
 import { eq, sql } from "drizzle-orm";
-import { revalidateTag } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb, isDatabaseConfigured } from "@/db";
-import { projects, skills, experiences, ownerProfile } from "@/db/schema";
+import { projects, skills, experiences, courses, ownerProfile } from "@/db/schema";
 import { upsertProjectEmbeddings } from "@/lib/ai/vector-index";
 import { verifyOwnerFromRequest } from "@/lib/auth";
 import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
+import {
+  courseInputSchema,
   projectInputSchema,
   skillInputSchema,
   experienceInputSchema,
@@ -41,6 +46,14 @@ const mutatePayloadSchema = z.discriminatedUnion("action", [
     slug: z.string().min(2).max(80),
   }),
   z.object({
+    action: z.literal("upsert_course"),
+    course: courseInputSchema,
+  }),
+  z.object({
+    action: z.literal("delete_course"),
+    slug: z.string().min(2).max(80),
+  }),
+  z.object({
     action: z.literal("update_profile"),
     profile: profileInputSchema,
   }),
@@ -52,6 +65,18 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Super User Mode authentication required." },
       { status: 401 },
+    );
+  }
+
+  const rateLimit = checkRateLimit(request, {
+    namespace: "portfolio-mutate",
+    limit: 30,
+    windowMs: 60_000,
+  });
+  if (!rateLimit.allowed) {
+    return rateLimitExceededResponse(
+      rateLimit,
+      "Too many portfolio updates. Please wait a moment.",
     );
   }
 
@@ -117,6 +142,8 @@ export async function POST(request: Request) {
         liveUrl: input.liveUrl?.trim() || null,
         githubUrl: input.githubUrl?.trim() || null,
         githubRepo: input.githubRepo?.trim() || null,
+        githubRepos: input.githubRepos ?? [],
+        links: input.links ?? [],
         statusLabel: input.statusLabel,
         metrics: input.metrics,
         highlights: input.highlights,
@@ -139,6 +166,8 @@ export async function POST(request: Request) {
           liveUrl: input.liveUrl?.trim() || null,
           githubUrl: input.githubUrl?.trim() || null,
           githubRepo: input.githubRepo?.trim() || null,
+          githubRepos: input.githubRepos ?? [],
+          links: input.links ?? [],
           statusLabel: input.statusLabel,
           metrics: input.metrics,
           highlights: input.highlights,
@@ -213,6 +242,7 @@ export async function POST(request: Request) {
     }
 
     revalidateTag("portfolio", { expire: 0 });
+  revalidatePath("/");
 
     return NextResponse.json(
       {
@@ -241,6 +271,7 @@ export async function POST(request: Request) {
     }
 
     revalidateTag("portfolio", { expire: 0 });
+  revalidatePath("/");
 
     return NextResponse.json(
       { ok: true, action: data.action, deleted: deleted[0] },
@@ -287,6 +318,7 @@ export async function POST(request: Request) {
       });
 
     revalidateTag("portfolio", { expire: 0 });
+  revalidatePath("/");
 
     return NextResponse.json(
       { ok: true, action: data.action, skill: saved },
@@ -308,6 +340,7 @@ export async function POST(request: Request) {
     }
 
     revalidateTag("portfolio", { expire: 0 });
+  revalidatePath("/");
 
     return NextResponse.json(
       { ok: true, action: data.action, deleted: deletedSkill[0] },
@@ -359,6 +392,7 @@ export async function POST(request: Request) {
       });
 
     revalidateTag("portfolio", { expire: 0 });
+  revalidatePath("/");
 
     return NextResponse.json(
       { ok: true, action: data.action, experience: saved },
@@ -366,22 +400,95 @@ export async function POST(request: Request) {
     );
   }
 
-  const deletedExperience = await db
-    .delete(experiences)
-    .where(eq(experiences.slug, data.slug))
-    .returning({ slug: experiences.slug, role: experiences.role, company: experiences.company });
+  if (data.action === "delete_experience") {
+    const deletedExperience = await db
+      .delete(experiences)
+      .where(eq(experiences.slug, data.slug))
+      .returning({ slug: experiences.slug, role: experiences.role, company: experiences.company });
 
-  if (deletedExperience.length === 0) {
+    if (deletedExperience.length === 0) {
+      return NextResponse.json(
+        { error: `Experience "${data.slug}" not found.` },
+        { status: 404 },
+      );
+    }
+
+    revalidateTag("portfolio", { expire: 0 });
+    revalidatePath("/");
+
     return NextResponse.json(
-      { error: `Experience "${data.slug}" not found.` },
+      { ok: true, action: data.action, deleted: deletedExperience[0] },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  if (data.action === "upsert_course") {
+    const input = data.course;
+
+    const [{ maxSort }] = await db
+      .select({
+        maxSort: sql<number>`coalesce(max(${courses.sortOrder}), -1)`,
+      })
+      .from(courses);
+
+    const [saved] = await db
+      .insert(courses)
+      .values({
+        slug: input.slug,
+        title: input.title,
+        provider: input.provider,
+        year: input.year,
+        duration: input.duration,
+        focus: input.focus,
+        takeaways: input.takeaways,
+        credentialUrl: input.credentialUrl?.trim() || null,
+        sortOrder: Number(maxSort) + 1,
+      })
+      .onConflictDoUpdate({
+        target: courses.slug,
+        set: {
+          title: input.title,
+          provider: input.provider,
+          year: input.year,
+          duration: input.duration,
+          focus: input.focus,
+          takeaways: input.takeaways,
+          credentialUrl: input.credentialUrl?.trim() || null,
+        },
+      })
+      .returning({
+        id: courses.id,
+        slug: courses.slug,
+        title: courses.title,
+        provider: courses.provider,
+      });
+
+    revalidateTag("portfolio", { expire: 0 });
+    revalidatePath("/");
+
+    return NextResponse.json(
+      { ok: true, action: data.action, course: saved },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const deletedCourse = await db
+    .delete(courses)
+    .where(eq(courses.slug, data.slug))
+    .returning({ slug: courses.slug, title: courses.title, provider: courses.provider });
+
+  if (deletedCourse.length === 0) {
+    return NextResponse.json(
+      { error: `Course "${data.slug}" not found.` },
       { status: 404 },
     );
   }
 
   revalidateTag("portfolio", { expire: 0 });
+  revalidatePath("/");
 
   return NextResponse.json(
-    { ok: true, action: data.action, deleted: deletedExperience[0] },
+    { ok: true, action: data.action, deleted: deletedCourse[0] },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
@@ -389,6 +496,16 @@ export async function POST(request: Request) {
 async function handleProfileUpdate(data: { action: "update_profile"; profile: z.infer<typeof profileInputSchema> }) {
   const db = getDb();
   const input = data.profile;
+
+  // Apply defaults for optional fields
+  const handle = input.handle || "@portfolio";
+  const headline = input.headline || "Building software and shipping products.";
+  const subheadline = input.subheadline || "Passionate about creating user-friendly applications with modern technologies.";
+  const location = input.location || "Remote";
+  const availability = input.availability || "Open to opportunities";
+  const email = input.email || "contact@example.com";
+  const stats = input.stats || [];
+  const socials = input.socials || [];
 
   // Check if profile row exists
   const existing = await db.select({ id: ownerProfile.id }).from(ownerProfile).limit(1);
@@ -400,15 +517,15 @@ async function handleProfileUpdate(data: { action: "update_profile"; profile: z.
       .insert(ownerProfile)
       .values({
         name: input.name,
-        handle: input.handle,
+        handle,
         title: input.title,
-        headline: input.headline,
-        subheadline: input.subheadline,
-        location: input.location,
-        availability: input.availability,
-        email: input.email,
-        stats: input.stats,
-        socials: input.socials,
+        headline,
+        subheadline,
+        location,
+        availability,
+        email,
+        stats,
+        socials,
       })
       .returning({
         id: ownerProfile.id,
@@ -421,15 +538,15 @@ async function handleProfileUpdate(data: { action: "update_profile"; profile: z.
       .update(ownerProfile)
       .set({
         name: input.name,
-        handle: input.handle,
+        handle,
         title: input.title,
-        headline: input.headline,
-        subheadline: input.subheadline,
-        location: input.location,
-        availability: input.availability,
-        email: input.email,
-        stats: input.stats,
-        socials: input.socials,
+        headline,
+        subheadline,
+        location,
+        availability,
+        email,
+        stats,
+        socials,
         updatedAt: new Date(),
       })
       .where(eq(ownerProfile.id, existing[0].id))
@@ -441,6 +558,8 @@ async function handleProfileUpdate(data: { action: "update_profile"; profile: z.
   }
 
   revalidateTag("portfolio", { expire: 0 });
+  revalidatePath("/");
+  revalidatePath("/");
 
   return NextResponse.json(
     { ok: true, action: data.action, profile: saved },

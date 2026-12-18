@@ -2,9 +2,13 @@
 
 import { ArrowUp } from "@phosphor-icons/react";
 import { useLenisControl } from "@/components/motion/motion-provider";
-import { portfolioData } from "@/data/portfolio";
+import type { DynamicPortfolioData } from "@/lib/portfolio-queries";
 
-export function Footer() {
+export function Footer({
+  profile,
+}: {
+  profile: DynamicPortfolioData["profile"];
+}) {
   const { scrollToTarget } = useLenisControl();
 
   return (
@@ -12,7 +16,7 @@ export function Footer() {
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
           <span className="font-medium text-foreground">
-            {portfolioData.profile.name}
+            {profile.name}
           </span>
           <span>·</span>
           <span>Built with Next.js, Motion &amp; Lenis</span>

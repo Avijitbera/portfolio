@@ -2,6 +2,20 @@ import { z } from "zod";
 
 export const projectKindSchema = z.enum(["production", "github"]);
 
+export const projectLinkKindSchema = z.enum([
+  "production",
+  "docs",
+  "sdk",
+  "demo",
+  "other",
+]);
+
+export const projectLinkSchema = z.object({
+  label: z.string().min(1).max(40),
+  url: z.string().url(),
+  kind: projectLinkKindSchema.default("production"),
+});
+
 export const projectMetricSchema = z.object({
   label: z.string().min(1).max(40),
   value: z.string().min(1).max(40),
@@ -24,6 +38,8 @@ export const projectInputSchema = z.object({
   liveUrl: z.string().url().optional().or(z.literal("")),
   githubUrl: z.string().url().optional().or(z.literal("")),
   githubRepo: z.string().max(120).optional(),
+  githubRepos: z.array(z.string().min(3).max(120)).max(12).optional().default([]),
+  links: z.array(projectLinkSchema).max(10).optional().default([]),
   statusLabel: z.string().min(2).max(60),
   metrics: z.array(projectMetricSchema).min(1).max(3),
   highlights: z.array(z.string().min(4).max(280)).min(1).max(6),
@@ -61,31 +77,47 @@ export const experienceInputSchema = z.object({
   stack: z.array(z.string().min(1).max(40)).min(1).max(16),
 });
 
+export const courseInputSchema = z.object({
+  slug: z
+    .string()
+    .min(2)
+    .max(80)
+    .regex(/^[a-z0-9-]+$/, "Slug must contain lowercase letters, numbers, and hyphens"),
+  title: z.string().min(2).max(120),
+  provider: z.string().min(2).max(100),
+  year: z.string().min(4).max(16),
+  duration: z.string().min(2).max(40),
+  focus: z.string().min(4).max(200),
+  takeaways: z.array(z.string().min(4).max(200)).min(1).max(6),
+  credentialUrl: z.string().url().optional().or(z.literal("")),
+});
+
 export const profileInputSchema = z.object({
   name: z.string().min(2).max(100),
-  handle: z.string().min(2).max(60),
+  handle: z.string().min(2).max(60).optional().default("@portfolio"),
   title: z.string().min(4).max(120),
-  headline: z.string().min(10).max(200),
-  subheadline: z.string().min(20).max(400),
-  location: z.string().min(4).max(100),
-  availability: z.string().min(4).max(100),
-  email: z.string().email().max(100),
+  headline: z.string().min(10).max(200).optional().default("Building software and shipping products."),
+  subheadline: z.string().min(20).max(400).optional().default("Passionate about creating user-friendly applications with modern technologies."),
+  location: z.string().min(4).max(100).optional().default("Remote"),
+  availability: z.string().min(4).max(100).optional().default("Open to opportunities"),
+  email: z.string().email().max(100).optional().default("contact@example.com"),
   stats: z.array(
     z.object({
       label: z.string().min(2).max(40),
       value: z.string().min(1).max(20),
     })
-  ).min(2).max(6),
+  ).min(0).max(6).default([]),
   socials: z.array(
     z.object({
       label: z.string().min(2).max(40),
       href: z.string().url(),
       handle: z.string().min(2).max(60),
     })
-  ).min(1).max(8),
+  ).min(0).max(8).default([]),
 });
 
 export type ProjectInput = z.infer<typeof projectInputSchema>;
 export type SkillInput = z.infer<typeof skillInputSchema>;
 export type ExperienceInput = z.infer<typeof experienceInputSchema>;
+export type CourseInput = z.infer<typeof courseInputSchema>;
 export type ProfileInput = z.infer<typeof profileInputSchema>;

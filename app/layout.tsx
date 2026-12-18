@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { MotionProvider } from "@/components/motion/motion-provider";
-import { portfolioData } from "@/data/portfolio";
+import { getPortfolioData } from "@/lib/portfolio-queries";
 import { cn } from "@/lib/utils";
 
 const jetbrainsMono = JetBrains_Mono({
@@ -20,10 +20,13 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: `${portfolioData.profile.name} — ${portfolioData.profile.title}`,
-  description: portfolioData.profile.subheadline,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const data = await getPortfolioData();
+  return {
+    title: `${data.profile.name} — ${data.profile.title}`,
+    description: data.profile.subheadline,
+  };
+}
 
 const THEME_INIT_SCRIPT = `
 (function () {
@@ -39,7 +42,7 @@ const THEME_INIT_SCRIPT = `
 })();
 `;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"

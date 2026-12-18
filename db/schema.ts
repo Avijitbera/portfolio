@@ -9,7 +9,12 @@ import {
   timestamp,
   vector,
 } from "drizzle-orm/pg-core";
-import type { ProjectKind, ProjectMetric, SocialLink } from "@/data/portfolio";
+import type {
+  ProjectKind,
+  ProjectLink,
+  ProjectMetric,
+  SocialLink,
+} from "@/data/portfolio";
 
 export const ownerProfile = pgTable("owner_profile", {
   id: serial("id").primaryKey(),
@@ -42,6 +47,8 @@ export const projects = pgTable("projects", {
   liveUrl: text("live_url"),
   githubUrl: text("github_url"),
   githubRepo: text("github_repo"),
+  githubRepos: jsonb("github_repos").$type<string[]>().notNull().default([]),
+  links: jsonb("links").$type<ProjectLink[]>().notNull().default([]),
   statusLabel: text("status_label").notNull(),
   metrics: jsonb("metrics").$type<ProjectMetric[]>().notNull(),
   highlights: jsonb("highlights").$type<string[]>().notNull(),

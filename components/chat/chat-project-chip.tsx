@@ -63,7 +63,7 @@ export function ChatProjectChips({
               </a>
             )}
 
-            {ref.githubUrl && (
+            {!isProd && ref.githubUrl && (
               <a
                 href={ref.githubUrl}
                 target="_blank"

@@ -209,6 +209,6 @@ export async function searchProjectEmbeddings(
     content: row.content,
     similarity: Number(row.similarity),
     liveUrl: row.liveUrl,
-    githubUrl: row.githubUrl,
+    githubUrl: row.kind === "production" ? null : row.githubUrl,
   }));
 }

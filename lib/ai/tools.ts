@@ -2,8 +2,15 @@ import { tool } from "ai";
 import { z } from "zod";
 import { chunkMarkdownForVectors, searchProjectEmbeddings } from "@/lib/ai/vector-index";
 import { analyzeGithubRepoToProject } from "@/lib/github/analyze-repo";
-import { getPortfolioData } from "@/lib/portfolio-queries";
-import { projectInputSchema, skillInputSchema, experienceInputSchema, profileInputSchema } from "@/lib/portfolio-schema";
+import { getPortfolioData, fetchPortfolioDataUncached } from "@/lib/portfolio-queries";
+import {
+  courseInputSchema,
+  projectInputSchema,
+  projectLinkSchema,
+  skillInputSchema,
+  experienceInputSchema,
+  profileInputSchema,
+} from "@/lib/portfolio-schema";
 
 export interface CreatePortfolioToolsOptions {
   authenticated: boolean;
@@ -75,7 +82,8 @@ export function createPortfolioTools({
             content: `${project.tagline}. ${project.summary} Architecture: ${project.architecture}`,
             similarity: score > 0 ? Math.min(0.95, 0.4 + score * 0.1) : 0.25,
             liveUrl: project.liveUrl ?? null,
-            githubUrl: project.githubUrl ?? null,
+            githubUrl:
+              project.kind === "production" ? null : (project.githubUrl ?? null),
           })),
         };
       },
@@ -116,7 +124,8 @@ export function createPortfolioTools({
             stack: p.stack,
             metrics: p.metrics,
             liveUrl: p.liveUrl ?? null,
-            githubUrl: p.githubUrl ?? null,
+            githubUrl: p.kind === "production" ? null : (p.githubUrl ?? null),
+            links: p.links ?? [],
           })),
         };
       },
@@ -175,20 +184,66 @@ export function createPortfolioTools({
 
     importProjectFromGithub: tool({
       description:
-        "Owner-only: Fetch a GitHub repository with PAT, analyze its metadata and README.md with AI, and generate a draft project preview card for confirmation.",
+        "Owner-only: Fetch one or multiple GitHub repositories with PAT, analyze their metadata and README.md files with AI, and generate a unified draft project preview card for confirmation. Supports multi-repo projects (e.g. frontend + backend + SDK) and multiple labeled links (production, docs, sdk, demo). For production projects, set kindOverride='production' and hideGithubLink=true so only production/docs/SDK links are shown publicly.",
       inputSchema: z.object({
         repoOrUrl: z
           .string()
           .min(3)
-          .describe("GitHub repository as 'owner/repo' or full GitHub URL."),
+          .optional()
+          .describe("Single GitHub repository as 'owner/repo' or full GitHub URL."),
+        repos: z
+          .array(z.string().min(3))
+          .min(1)
+          .max(12)
+          .optional()
+          .describe("Multiple GitHub repositories ('owner/repo' or URLs) to merge into a single project."),
         kindOverride: z
           .enum(["production", "github"])
           .optional()
           .describe("Optional override for whether the project is production or github."),
+        liveUrl: z
+          .string()
+          .url()
+          .optional()
+          .describe("Optional primary production URL for the project."),
+        links: z
+          .array(projectLinkSchema)
+          .max(10)
+          .optional()
+          .describe("Optional labeled links (e.g. Production, Docs, SDK, Demo)."),
+        hideGithubLink: z
+          .boolean()
+          .optional()
+          .describe("Set true to omit the public GitHub link while keeping repos indexed for AI Q&A."),
       }),
-      execute: async ({ repoOrUrl, kindOverride }) => {
-        const { draft, suggestedSkills, repoContext, readmeChunkEstimate } =
-          await analyzeGithubRepoToProject(repoOrUrl, kindOverride);
+      execute: async ({
+        repoOrUrl,
+        repos,
+        kindOverride,
+        liveUrl,
+        links,
+        hideGithubLink,
+      }) => {
+        const repoInputs = [
+          ...(repoOrUrl ? [repoOrUrl] : []),
+          ...(repos ?? []),
+        ];
+        if (repoInputs.length === 0) {
+          throw new Error("Provide repoOrUrl or repos when importing from GitHub.");
+        }
+
+        const {
+          draft,
+          suggestedSkills,
+          repoContext,
+          repoContexts,
+          readmeChunkEstimate,
+        } = await analyzeGithubRepoToProject(repoInputs, {
+          kindOverride,
+          liveUrlOverride: liveUrl,
+          links,
+          hideGithubLink,
+        });
 
         return {
           type: "draft_ready" as const,
@@ -199,6 +254,7 @@ export function createPortfolioTools({
           readmeChunkEstimate,
           repoMeta: {
             fullName: repoContext.fullName,
+            repos: repoContexts.map((c) => c.fullName),
             stars: repoContext.stars,
             forks: repoContext.forks,
             primaryLanguage: repoContext.primaryLanguage,
@@ -208,9 +264,33 @@ export function createPortfolioTools({
       },
     }),
 
+    gatherProjectFromUrl: tool({
+      description:
+        "Owner-only: Start a conversational flow to gather project details from a production URL, app store link, or any deployed application. Use this when the user wants to add a project that doesn't have a public GitHub repo (e.g., 'Add my app from the App Store', 'Add my website example.com', 'Add my production app'). This tool DOES NOT create the project - it only signals that you should ask follow-up questions to gather: (1) project name and tagline, (2) what problem it solves and key features, (3) your role and what you built, (4) tech stack used, (5) metrics or achievements (users, performance, impact). After gathering sufficient details through conversation, call draftProjectChange to create the preview card.",
+      inputSchema: z.object({
+        url: z.string().url().describe("The production URL or app store link"),
+        initialContext: z.string().optional().describe("Any initial context provided by the user"),
+      }),
+      execute: async ({ url, initialContext }) => {
+        return {
+          type: "gather_info_required" as const,
+          purpose: "production_project" as const,
+          url,
+          initialContext: initialContext || null,
+          questionsToAsk: [
+            "What is the project name and a one-line tagline?",
+            "What problem does it solve? What are the key features?",
+            "What was your role? What parts did you build?",
+            "What tech stack did you use (frontend, backend, database, infrastructure)?",
+            "Any metrics or achievements? (users, performance, revenue, impact)",
+          ],
+        };
+      },
+    }),
+
     draftProjectChange: tool({
       description:
-        "Owner-only: Validate a manually created or updated project and emit a Confirm & Save preview card.",
+        "Owner-only: Validate a manually created or updated project and emit a Confirm & Save preview card. Use this after gathering project details through conversation (via gatherProjectFromUrl or direct user input), or when updating an existing project.",
       inputSchema: z.object({
         mode: z.enum(["create", "update"]),
         project: projectInputSchema,
@@ -333,6 +413,47 @@ export function createPortfolioTools({
       },
     }),
 
+    draftCourseChange: tool({
+      description:
+        "Owner-only: Validate adding, updating, or deleting a completed course/training entry and emit a Confirm & Save preview card.",
+      inputSchema: z.object({
+        action: z.enum(["upsert", "delete"]),
+        course: courseInputSchema.optional(),
+        slugToDelete: z.string().optional(),
+      }),
+      execute: async ({ action, course, slugToDelete }) => {
+        if (action === "delete") {
+          const slug = slugToDelete?.trim() || course?.slug?.trim();
+          if (!slug) {
+            throw new Error("Provide slugToDelete when deleting a course.");
+          }
+
+          const data = await getPortfolioData();
+          const found = data.courses.find((c) => c.id === slug);
+          if (!found) {
+            throw new Error(`No course found with id/slug "${slug}".`);
+          }
+
+          return {
+            type: "draft_ready" as const,
+            action: "delete_course" as const,
+            slug,
+            title: `${found.title} (${found.provider})`,
+          };
+        }
+
+        if (!course) {
+          throw new Error("Provide course payload when upserting a course.");
+        }
+        const validated = courseInputSchema.parse(course);
+        return {
+          type: "draft_ready" as const,
+          action: "upsert_course" as const,
+          draft: validated,
+        };
+      },
+    }),
+
     generateExperienceSummary: tool({
       description:
         "Owner-only: Internal helper to generate a polished, impact-focused experience summary from raw conversational details. Use this BEFORE calling draftExperienceChange to synthesize gathered information into professional prose. Input: raw responsibilities, achievements, and tech context. Output: a compelling 60-120 word summary highlighting ownership, scale, and impact.",
@@ -375,16 +496,48 @@ export function createPortfolioTools({
 
     updateOwnerProfile: tool({
       description:
-        "Owner-only: Update owner profile details including name, title, headline, contact info, stats, and social links. Use this when the owner wants to update their personal information, tagline, availability status, email, or social media handles. Present a preview of changes before confirming.",
+        "Owner-only: Update owner profile details (name, handle, title, headline, subheadline, location, availability, email, stats, or socials). Partial updates are supported—pass only the fields the user wants to change and existing values are preserved automatically. Present the returned preview card for confirmation.",
       inputSchema: z.object({
-        profile: profileInputSchema,
+        profile: profileInputSchema.partial(),
       }),
       execute: async ({ profile }) => {
-        const validated = profileInputSchema.parse(profile);
+        const current = await fetchPortfolioDataUncached();
+        const existingProfile = current.profile;
+
+        const merged = profileInputSchema.parse({
+          name: profile.name ?? (existingProfile.name || "Portfolio Owner"),
+          handle: profile.handle ?? (existingProfile.handle || "@portfolio"),
+          title: profile.title ?? (existingProfile.title || "Full Stack Developer"),
+          headline:
+            profile.headline ??
+            (existingProfile.headline ||
+              "Building software and shipping products."),
+          subheadline:
+            profile.subheadline ??
+            (existingProfile.subheadline ||
+              "Passionate about creating user-friendly applications with modern technologies."),
+          location: profile.location ?? (existingProfile.location || "Remote"),
+          availability:
+            profile.availability ??
+            (existingProfile.availability || "Open to opportunities"),
+          email:
+            profile.email ??
+            (existingProfile.email &&
+            existingProfile.email !== "contact@example.com"
+              ? existingProfile.email
+              : "contact@example.com"),
+          stats:
+            profile.stats ??
+            (existingProfile.stats ? [...existingProfile.stats] : []),
+          socials:
+            profile.socials ??
+            (existingProfile.socials ? [...existingProfile.socials] : []),
+        });
+
         return {
           type: "draft_ready" as const,
           action: "update_profile" as const,
-          draft: validated,
+          draft: merged,
         };
       },
     }),

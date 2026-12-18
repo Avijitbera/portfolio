@@ -16,7 +16,7 @@ import {
   Reveal,
   SpotlightCard,
 } from "@/components/motion/primitives";
-import { portfolioData } from "@/data/portfolio";
+import type { DynamicPortfolioData } from "@/lib/portfolio-queries";
 
 function SocialIcon({ label }: { label: string }) {
   if (label === "GitHub") return <GithubLogo className="size-5" weight="duotone" />;
@@ -25,9 +25,12 @@ function SocialIcon({ label }: { label: string }) {
   return <XLogo className="size-5" weight="duotone" />;
 }
 
-export function ContactSection() {
+export function ContactSection({
+  profile,
+}: {
+  profile: DynamicPortfolioData["profile"];
+}) {
   const [copied, setCopied] = useState(false);
-  const { profile } = portfolioData;
 
   const handleCopyEmail = async () => {
     try {
@@ -104,30 +107,36 @@ export function ContactSection() {
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3 lg:col-span-5 lg:grid-cols-1">
-                {profile.socials.map((social) => (
-                  <a
-                    key={social.label}
-                    href={social.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group flex items-center justify-between rounded-lg border border-border/80 bg-background/60 px-4 py-3 transition-colors hover:border-signal/40 hover:bg-secondary/60"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="text-muted-foreground transition-colors group-hover:text-signal">
-                        <SocialIcon label={social.label} />
-                      </span>
-                      <div>
-                        <div className="font-mono text-xs font-medium text-foreground">
-                          {social.label}
-                        </div>
-                        <div className="font-mono text-[11px] text-muted-foreground">
-                          {social.handle}
+                {profile.socials.length > 0 ? (
+                  profile.socials.map((social) => (
+                    <a
+                      key={social.label}
+                      href={social.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group flex items-center justify-between rounded-lg border border-border/80 bg-background/60 px-4 py-3 transition-colors hover:border-signal/40 hover:bg-secondary/60"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="text-muted-foreground transition-colors group-hover:text-signal">
+                          <SocialIcon label={social.label} />
+                        </span>
+                        <div>
+                          <div className="font-mono text-xs font-medium text-foreground">
+                            {social.label}
+                          </div>
+                          <div className="font-mono text-[11px] text-muted-foreground">
+                            {social.handle}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" />
-                  </a>
-                ))}
+                      <ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" />
+                    </a>
+                  ))
+                ) : (
+                  <div className="rounded-lg border border-dashed border-border/80 bg-background/40 p-4 font-mono text-xs text-muted-foreground">
+                    {profile.location} · {profile.availability}
+                  </div>
+                )}
               </div>
             </div>
           </SpotlightCard>
